@@ -173,6 +173,21 @@ export function createServer({ config, logger, store, telegram, discord, keepali
     res.json({ ok: true, channels: await listDiscordChannels() });
   });
 
+  // TEMP DEBUG: отправка текста в Telegram-чат от имени аккаунта (живая проверка кнопок).
+  api.post('/debug/send', async (req, res) => {
+    try {
+      const { chat, text } = req.body || {};
+      if (!chat || !text) {
+        res.status(400).json({ ok: false, error: 'need chat and text' });
+        return;
+      }
+      const sent = await telegram.sendText(String(chat), String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+      res.json({ ok: true, id: sent?.id });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
   api.post('/mappings', async (req, res) => {
     const { discordChannelId, telegramChatId, incoming, outgoing, interactive } = req.body || {};
     if (!isSnowflake(discordChannelId)) {

@@ -158,6 +158,12 @@ export class TelegramService {
     return Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
   }
 
+  /** Последние сообщения чата (для восстановления нижней клавиатуры бота после рестарта). */
+  async getRecentMessages(chatId, limit = 20) {
+    if (!this.client || !this.isConnected()) return [];
+    return this.client.getMessages(chatId, { limit });
+  }
+
   async invokeCallback(chatId, msgId, dataBase64) {
     const data = Buffer.from(dataBase64, 'base64');
     await this._ensureEntity(chatId);

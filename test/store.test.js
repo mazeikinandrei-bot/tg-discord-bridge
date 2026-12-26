@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { StateStore, makeButtonToken, makeMessageKey } from '../src/store.js';
+import { StateStore, makeButtonToken, makeMessageKey, makeReplyButtonToken } from '../src/store.js';
 
 async function tempStore() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bridge-store-'));
@@ -130,6 +130,38 @@ test('backup export/import restores mappings without message links', async () =>
   assert.equal(fresh.getMapping('11111').title, 'X');
   assert.equal(fresh.getMapping('11111').outgoing, false);
   assert.equal(fresh.getTgLink('-100999', 5), null);
+});
+
+test('backup export/import keeps reply keyboard and rebuilds reply button tokens', async () => {
+  const { store } = await tempStore();
+  await store.upsertMapping({ discordChannelId: '11111', telegramChatId: '123', title: 'Leo' });
+  store.setReplyKeyboard('123', [['❤️', '👎'], ['💤']]);
+  store.setReplyKeyboard('999', [['x']]);
+  store.rememberReplyButtons('123', [{ token: makeReplyButtonToken('123', '❤️'), text: '❤️' }]);
+  const backup = store.exportBackup();
+  assert.deepEqual(backup.replyKeyboards['123'].rows, [['❤️', '👎'], ['💤']]);
+  assert.equal(backup.replyKeyboards['999'], undefined, 'клавиатура несвязанного чата не попадает в бэкап');
+
+  const { store: fresh } = await tempStore();
+  await fresh.importBackup(backup);
+  assert.deepEqual(fresh.getReplyKeyboard('123'), [['❤️', '👎'], ['💤']]);
+  assert.equal(fresh.getReplyKeyboard('999'), null);
+  assert.equal(fresh.getReplyButton(makeReplyButtonToken('123', '👎'))?.text, '👎');
+  assert.equal(fresh.getReplyButton(makeReplyButtonToken('123', '❤️'))?.text, '❤️');
+});
+
+test('reply keyboard change triggers debounced backup', async () => {
+  const { store } = await tempStore();
+  const saved = [];
+  store.attachBackup((b) => saved.push(b), 10);
+  await store.upsertMapping({ discordChannelId: '11111', telegramChatId: '123', title: 'Leo' });
+  await new Promise((r) => setTimeout(r, 50));
+  saved.length = 0;
+  store.setReplyKeyboard('123', [['❤️']]);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0].replyKeyboards['123'].rows, [['❤️']]);
+  await store.flush();
 });
 
 test('backup saver is debounced and receives exported state', async () => {

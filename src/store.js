@@ -230,6 +230,8 @@ export class StateStore {
     if (next.length) this.state.replyKeyboards[id] = { rows: next, updatedAt: Date.now() };
     else delete this.state.replyKeyboards[id];
     this._touch();
+    // Клавиатура должна пережить редеплой (Render перезапускает контейнер с пустым диском).
+    this._scheduleBackup();
   }
 
   getReplyKeyboard(chatId) {
@@ -238,10 +240,14 @@ export class StateStore {
   }
 
   rememberReplyButtons(chatId, buttons) {
+    let changed = false;
     for (const b of buttons || []) {
       if (!b.token || !b.text) continue;
+      if (this.state.replyButtons[b.token]) continue;
       this.state.replyButtons[b.token] = { chatId: String(chatId), text: String(b.text), createdAt: Date.now() };
+      changed = true;
     }
+    if (!changed) return;
     pruneObject(this.state.replyButtons, MAX_BUTTONS);
     this._touch();
   }
@@ -317,11 +323,21 @@ export class StateStore {
     for (const [id, chat] of Object.entries(s.chats)) {
       if (needed.has(String(id))) chats[id] = chat;
     }
+    // Нижние (reply) клавиатуры ботов — маленькие, но без них после редеплоя у карточек
+    // Дайвинчика/Бибинто пропадают кнопки (пока бот снова не пришлёт клавиатуру).
+    const replyKeyboards = {};
+    if (s.replyKeyboards && typeof s.replyKeyboards === 'object') {
+      for (const [id, entry] of Object.entries(s.replyKeyboards)) {
+        if (!needed.has(String(id))) continue;
+        if (entry && Array.isArray(entry.rows) && entry.rows.length) replyKeyboards[id] = { rows: entry.rows, updatedAt: entry.updatedAt || Date.now() };
+      }
+    }
     return {
       version: s.version,
       mappings: s.mappings,
       chats,
       settings: s.settings,
+      replyKeyboards,
       exportedAt: Date.now(),
     };
   }
@@ -332,6 +348,22 @@ export class StateStore {
       s.mappings = backup.mappings && typeof backup.mappings === 'object' ? backup.mappings : s.mappings;
       s.chats = backup.chats && typeof backup.chats === 'object' ? backup.chats : s.chats;
       s.settings = { ...s.settings, ...(backup.settings || {}) };
+      if (backup.replyKeyboards && typeof backup.replyKeyboards === 'object') {
+        s.replyKeyboards = {};
+        s.replyButtons = {};
+        for (const [id, entry] of Object.entries(backup.replyKeyboards)) {
+          if (!entry || !Array.isArray(entry.rows) || !entry.rows.length) continue;
+          s.replyKeyboards[id] = { rows: entry.rows, updatedAt: entry.updatedAt || Date.now() };
+          // Токены кнопок детерминированы (chatId + текст) — восстанавливаем их из клавиатуры,
+          // чтобы кнопки на уже отправленных сообщениях продолжали работать после редеплоя.
+          for (const row of entry.rows) {
+            for (const text of row || []) {
+              const token = makeReplyButtonToken(id, text);
+              s.replyButtons[token] = { chatId: String(id), text: String(text), createdAt: Date.now() };
+            }
+          }
+        }
+      }
       return true;
     });
   }

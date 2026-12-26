@@ -204,6 +204,59 @@ test('reply keyboard buttons appear in Discord (also on cards without markup) an
   assert.match(replies.at(-1), /устарела/);
 });
 
+test('after restart reply keyboard is recovered from recent Telegram messages and dead channel mapping is removed', async () => {
+  const store = await tempStore();
+  await store.upsertMapping({ discordChannelId: '555', telegramChatId: '123', title: 'Leo', incoming: true, outgoing: true, interactive: true });
+  await store.upsertMapping({ discordChannelId: '666', telegramChatId: '123', title: 'Leo', incoming: true, outgoing: true, interactive: true });
+  store.rememberChat({ id: '123', title: 'Leo', type: 'bot', username: 'leomatchbot', isBot: true });
+  const keyboardMsg = {
+    id: 40,
+    chatId: '123',
+    out: false,
+    replyMarkup: {
+      className: 'ReplyKeyboardMarkup',
+      rows: [{ buttons: [{ className: 'KeyboardButton', text: '❤️' }, { className: 'KeyboardButton', text: '👎' }] }],
+    },
+  };
+  const telegram = {
+    getRecentMessages: async () => [keyboardMsg, { id: 41, chatId: '123', out: false, message: 'Аня, 20' }],
+  };
+  const bridge = new Bridge({ config: makeConfig(), logger: silentLogger, store, telegram });
+  const sentPayloads = [];
+  bridge.setDiscordClient({
+    isReady: () => true,
+    channels: {
+      fetch: async (id) => {
+        if (id === '666') {
+          const err = new Error('Unknown Channel');
+          err.code = 10003;
+          throw err;
+        }
+        return {
+          id,
+          name: 'dav',
+          send: async (payload) => {
+            sentPayloads.push(payload);
+            return { id: 'm1' };
+          },
+        };
+      },
+    },
+  });
+
+  // Карточка без собственной клавиатуры и пустой store (как сразу после редеплоя)
+  bridge.handleTelegramMessage({ id: 41, chatId: '123', out: false, message: 'Аня, 20' });
+  await new Promise((r) => setTimeout(r, 80));
+
+  assert.equal(sentPayloads.length, 1);
+  const rows = sentPayloads[0].components.map((r) => r.toJSON());
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].components.map((b) => b.label), ['❤️', '👎']);
+  // Связка с удалённым каналом 666 удалена, с живым 555 — осталась
+  assert.equal(store.getMapping('666'), null);
+  assert.ok(store.getMapping('555'));
+});
+
 test('Telegram photos are sent to Discord as native attachments, not embed attachment:// images', async () => {
   const store = await tempStore();
   await store.upsertMapping({ discordChannelId: '777', telegramChatId: '123', title: 'Leo', incoming: true, outgoing: true, interactive: true });

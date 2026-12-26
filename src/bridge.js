@@ -101,6 +101,27 @@ export class Bridge {
     return this.store.getReplyKeyboard(chatId);
   }
 
+  /**
+   * Если клавиатура чата неизвестна (например, сразу после рестарта сервиса),
+   * достаём последние сообщения из Telegram и ищем в них ReplyKeyboardMarkup.
+   */
+  async _recoverReplyKeyboard(chatId) {
+    if (typeof this.telegram?.getRecentMessages !== 'function') return null;
+    try {
+      const recent = await this.telegram.getRecentMessages(chatId, 20);
+      const ordered = Array.isArray(recent) ? [...recent].reverse() : [];
+      for (const m of ordered) {
+        const parsed = parseReplyKeyboardMarkup(m);
+        if (parsed === null) continue;
+        this.store.setReplyKeyboard(chatId, parsed);
+        if (parsed.length) return parsed;
+      }
+    } catch (err) {
+      this.logger.debug(`Не удалось восстановить клавиатуру чата ${chatId}: ${err.message}`);
+    }
+    return this.store.getReplyKeyboard(chatId);
+  }
+
   handleTelegramMessage(msg) {
     if (!msg || msg.out) return;
     const chatId = messageChatId(msg);
@@ -185,7 +206,10 @@ export class Bridge {
     const botFlag = Boolean(chatInfo.isBot) || this._isInteractiveBot(chatId, chatInfo, primary);
     const markupMsg = [...msgs].reverse().find((m) => m.replyMarkup) || primary;
     const url = telegramMessageUrl(chatInfo, chatId, primary.id);
-    const replyKeyboard = this._updateReplyKeyboard(chatId, msgs);
+    let replyKeyboard = this._updateReplyKeyboard(chatId, msgs);
+    if (!replyKeyboard && (botFlag || mappings.some((m) => m.interactive))) {
+      replyKeyboard = await this._recoverReplyKeyboard(chatId);
+    }
 
     for (const mapping of mappings) {
       try {
@@ -214,6 +238,11 @@ export class Bridge {
         this.logger.info(`TG → Discord: ${chatInfo.title} → #${channel.name || channel.id} (${msgs.length} сообщ., файлов: ${kept.length})`);
       } catch (err) {
         this.logger.error(`Не удалось отправить в Discord канал ${mapping.discordChannelId}:`, err.message);
+        // Канал удалён в Discord — убираем мёртвую связку, чтобы не сыпать ошибками.
+        if (err.code === 10003 || /Unknown Channel/i.test(String(err.message || ''))) {
+          await this.store.removeMapping(mapping.discordChannelId).catch(() => {});
+          this.logger.info(`Связка с удалённым каналом ${mapping.discordChannelId} удалена`);
+        }
       }
     }
   }
@@ -227,7 +256,10 @@ export class Bridge {
     if (!links.length) return;
     await this._resolveEntities(msg);
     const chatInfo = this._chatInfo(chatId, msg);
-    const replyKeyboard = this._updateReplyKeyboard(chatId, [msg]);
+    let replyKeyboard = this._updateReplyKeyboard(chatId, [msg]);
+    if (!replyKeyboard && (chatInfo.isBot || this._isInteractiveBot(chatId, chatInfo, msg) || links.some((l) => this.store.getMapping(l.channelId)?.interactive))) {
+      replyKeyboard = await this._recoverReplyKeyboard(chatId);
+    }
     for (const link of links) {
       const mapping = this.store.getMapping(link.channelId);
       if (mapping && !mapping.incoming) continue;
