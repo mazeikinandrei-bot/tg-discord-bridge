@@ -9,6 +9,7 @@ import {
   safeFileName,
   formatBytes,
   normalizeInlineKeyboard,
+  parseReplyKeyboardMarkup,
   describeTelegramMedia,
 } from '../src/format.js';
 import { buildTelegramComponents, normalizeTelegramUrl } from '../src/keyboards.js';
@@ -133,6 +134,22 @@ test('buildTelegramComponents builds callback buttons, remembers data, skips uns
   assert.equal(json.components[2].style, 5, 'URL → Link');
   assert.equal(remembered.length, 1);
   assert.equal(remembered[0].list.length, 2);
+});
+
+test('parseReplyKeyboardMarkup: reply-клавиатура, удаление и inline не путаются', () => {
+  const reply = {
+    replyMarkup: {
+      className: 'ReplyKeyboardMarkup',
+      rows: [
+        { buttons: [{ className: 'KeyboardButton', text: '❤️' }, { className: 'KeyboardButton', text: '👎' }] },
+        { buttons: [{ className: 'KeyboardButton', text: '💤' }] },
+      ],
+    },
+  };
+  assert.deepEqual(parseReplyKeyboardMarkup(reply), [['❤️', '👎'], ['💤']]);
+  assert.deepEqual(parseReplyKeyboardMarkup({ replyMarkup: { className: 'ReplyKeyboardRemove' } }), []);
+  assert.equal(parseReplyKeyboardMarkup({ replyMarkup: { className: 'ReplyInlineMarkup', rows: [] } }), null);
+  assert.equal(parseReplyKeyboardMarkup({}), null);
 });
 
 test('describeTelegramMedia classifies photo, voice, document and ignores webpage', () => {

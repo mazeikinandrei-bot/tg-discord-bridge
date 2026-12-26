@@ -10,6 +10,7 @@ import {
   formatBytes,
   truncate,
   escapeHtml,
+  parseReplyKeyboardMarkup,
   MEDIA_KIND_LABELS,
 } from './format.js';
 import {
@@ -84,6 +85,20 @@ export class Bridge {
     const bots = this.store.getInteractiveBots(this.config.telegram.interactiveBots).map((b) => b.toLowerCase());
     const usernames = [chatInfo?.username, msg?.sender?.username, msg?.chat?.username].filter(Boolean).map((u) => String(u).toLowerCase());
     return usernames.some((u) => bots.includes(u));
+  }
+
+  /**
+   * Обновляет запомненную нижнюю (reply) клавиатуру чата по новым сообщениям и
+   * возвращает актуальную: карточки ботов (например, анкеты Дайвинчика) приходят
+   * без клавиатуры, но в Telegram внизу остаётся последняя — показываем её и в Discord.
+   */
+  _updateReplyKeyboard(chatId, msgs) {
+    for (const m of msgs) {
+      const parsed = parseReplyKeyboardMarkup(m);
+      if (parsed === null) continue;
+      this.store.setReplyKeyboard(chatId, parsed);
+    }
+    return this.store.getReplyKeyboard(chatId);
   }
 
   handleTelegramMessage(msg) {
@@ -170,16 +185,7 @@ export class Bridge {
     const botFlag = Boolean(chatInfo.isBot) || this._isInteractiveBot(chatId, chatInfo, primary);
     const markupMsg = [...msgs].reverse().find((m) => m.replyMarkup) || primary;
     const url = telegramMessageUrl(chatInfo, chatId, primary.id);
-    // TEMP DEBUG: диагностика клавиатур/медиа в живых событиях Telegram.
-    try {
-      const rm = markupMsg.replyMarkup;
-      const dbgComponents = buildTelegramComponents(markupMsg, chatId, this.store);
-      this.logger.info(
-        `TGDEBUG chat=${chatId} text=${JSON.stringify((text || '').slice(0, 25))} rm=${rm ? rm.className : 'none'} rows=${rm?.rows?.length ?? 0} firstBtn=${rm?.rows?.[0]?.buttons?.[0]?.className || '-'} sidebar=${Array.isArray(primary.buttons) ? primary.buttons.length : typeof primary.buttons} comps=${dbgComponents.length} media=${primary.media?.className || 'none'} files=${files.length} notes=${JSON.stringify(notes).slice(0, 120)} markupKeys=${rm ? Object.keys(rm).join(',') : '-'}`
-      );
-    } catch (dbgErr) {
-      this.logger.warn(`TGDEBUG error: ${dbgErr?.message || dbgErr}`);
-    }
+    const replyKeyboard = this._updateReplyKeyboard(chatId, msgs);
 
     for (const mapping of mappings) {
       try {
@@ -199,7 +205,10 @@ export class Bridge {
           notes: [...notes, ...skippedFilesNotes(skipped)],
           url,
         });
-        const components = buildTelegramComponents(markupMsg, chatId, this.store);
+        // Нижнюю клавиатуру показываем только у ботов/интерактивных чатов.
+        const components = buildTelegramComponents(markupMsg, chatId, this.store, {
+          replyKeyboard: isBot ? replyKeyboard : [],
+        });
         const sent = await channel.send({ embeds, components, files: buildDiscordFiles(kept) });
         for (const m of msgs) this.store.linkTgMessage(chatId, m.id, channel.id, sent.id);
         this.logger.info(`TG → Discord: ${chatInfo.title} → #${channel.name || channel.id} (${msgs.length} сообщ., файлов: ${kept.length})`);
@@ -218,6 +227,7 @@ export class Bridge {
     if (!links.length) return;
     await this._resolveEntities(msg);
     const chatInfo = this._chatInfo(chatId, msg);
+    const replyKeyboard = this._updateReplyKeyboard(chatId, [msg]);
     for (const link of links) {
       const mapping = this.store.getMapping(link.channelId);
       if (mapping && !mapping.incoming) continue;
@@ -248,7 +258,9 @@ export class Bridge {
           url: telegramMessageUrl(chatInfo, chatId, msg.id),
           edited: true,
         });
-        const components = buildTelegramComponents(msg, chatId, this.store);
+        const components = buildTelegramComponents(msg, chatId, this.store, {
+          replyKeyboard: botFlag ? replyKeyboard : [],
+        });
         const payload = { embeds, components };
         if (kept.length) payload.files = buildDiscordFiles(kept);
         await dmsg.edit(payload);
@@ -360,7 +372,12 @@ export class Bridge {
   // ---------------- Telegram inline buttons in Discord ----------------
 
   async handleButtonInteraction(interaction) {
-    const token = interaction.customId.startsWith('tgb:') ? interaction.customId.slice(4) : '';
+    const customId = String(interaction.customId || '');
+    if (customId.startsWith('tgr:')) {
+      await this._handleReplyButtonInteraction(interaction, customId.slice(4));
+      return;
+    }
+    const token = customId.startsWith('tgb:') ? customId.slice(4) : '';
     const btn = token ? this.store.getButton(token) : null;
     if (!btn) {
       await interaction.reply({ content: '⌛ Кнопка устарела (состояние сброшено). Нажмите кнопку в новом сообщении Telegram.', flags: MessageFlags.Ephemeral }).catch(() => {});
@@ -373,6 +390,27 @@ export class Bridge {
       if (answer.message) content += `: ${truncate(answer.message, 500)}`;
       if (answer.url && /^https?:\/\//i.test(answer.url)) content += `\n🔗 ${answer.url}`;
       await interaction.editReply({ content });
+    } catch (err) {
+      this.logger.warn(`Не удалось нажать кнопку Telegram: ${err.message}`);
+      const content = `❌ Не удалось нажать кнопку: ${truncate(err.message, 300)}`;
+      if (interaction.deferred || interaction.replied) await interaction.editReply({ content }).catch(() => {});
+      else await interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
+    }
+  }
+
+  /** Нажатие кнопки нижней (reply) клавиатуры бота: отправляем её текст в Telegram-чат. */
+  async _handleReplyButtonInteraction(interaction, token) {
+    const btn = token ? this.store.getReplyButton(token) : null;
+    if (!btn) {
+      await interaction
+        .reply({ content: '⌛ Кнопка устарела. Нажмите кнопку на новом сообщении.', flags: MessageFlags.Ephemeral })
+        .catch(() => {});
+      return;
+    }
+    try {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      await this.telegram.sendText(btn.chatId, escapeHtml(btn.text));
+      await interaction.editReply({ content: `✅ Отправлено в Telegram: ${truncate(btn.text, 200)}` });
     } catch (err) {
       this.logger.warn(`Не удалось нажать кнопку Telegram: ${err.message}`);
       const content = `❌ Не удалось нажать кнопку: ${truncate(err.message, 300)}`;

@@ -11,6 +11,8 @@ function emptyState() {
     mappings: {},
     chats: {},
     buttons: {},
+    replyButtons: {},
+    replyKeyboards: {},
     messages: {},
     discordToTg: {},
     settings: { interactiveBots: null },
@@ -26,6 +28,8 @@ function normalizeState(raw) {
     mappings: raw.mappings && typeof raw.mappings === 'object' ? raw.mappings : {},
     chats: raw.chats && typeof raw.chats === 'object' ? raw.chats : {},
     buttons: raw.buttons && typeof raw.buttons === 'object' ? raw.buttons : {},
+    replyButtons: raw.replyButtons && typeof raw.replyButtons === 'object' ? raw.replyButtons : {},
+    replyKeyboards: raw.replyKeyboards && typeof raw.replyKeyboards === 'object' ? raw.replyKeyboards : {},
     messages: raw.messages && typeof raw.messages === 'object' ? raw.messages : {},
     discordToTg: raw.discordToTg && typeof raw.discordToTg === 'object' ? raw.discordToTg : {},
     settings: {
@@ -54,6 +58,15 @@ export function makeButtonToken(chatId, msgId, dataBase64) {
   return crypto
     .createHash('sha1')
     .update(`${chatId}|${msgId}|${dataBase64}`)
+    .digest('base64url')
+    .slice(0, 18);
+}
+
+/** Токен кнопки нижней (reply) клавиатуры: нажатие отправляет её текст в чат. */
+export function makeReplyButtonToken(chatId, text) {
+  return crypto
+    .createHash('sha1')
+    .update(`reply|${chatId}|${text}`)
     .digest('base64url')
     .slice(0, 18);
 }
@@ -204,6 +217,37 @@ export class StateStore {
 
   getButton(token) {
     return this.state.buttons[token] || null;
+  }
+
+  // ---------- нижние (reply) клавиатуры ботов ----------
+
+  /** Запоминает ряды текстов нижней клавиатуры чата; пустой список — убрать клавиатуру. */
+  setReplyKeyboard(chatId, rows) {
+    const id = String(chatId);
+    const next = Array.isArray(rows) ? rows.filter((r) => Array.isArray(r) && r.length) : [];
+    const prev = this.state.replyKeyboards[id];
+    if (prev && JSON.stringify(prev.rows) === JSON.stringify(next)) return;
+    if (next.length) this.state.replyKeyboards[id] = { rows: next, updatedAt: Date.now() };
+    else delete this.state.replyKeyboards[id];
+    this._touch();
+  }
+
+  getReplyKeyboard(chatId) {
+    const entry = this.state.replyKeyboards[String(chatId)];
+    return entry && Array.isArray(entry.rows) && entry.rows.length ? entry.rows : null;
+  }
+
+  rememberReplyButtons(chatId, buttons) {
+    for (const b of buttons || []) {
+      if (!b.token || !b.text) continue;
+      this.state.replyButtons[b.token] = { chatId: String(chatId), text: String(b.text), createdAt: Date.now() };
+    }
+    pruneObject(this.state.replyButtons, MAX_BUTTONS);
+    this._touch();
+  }
+
+  getReplyButton(token) {
+    return this.state.replyButtons[token] || null;
   }
 
   // ---------- message links ----------

@@ -121,3 +121,85 @@ test('handleTelegramEdit ignores unknown/deleted messages and resolves sender/ch
   await bridge.handleTelegramEdit({ id: 999, chatId: '-100999', out: false, message: 'x' });
   assert.equal(edits.length, 1);
 });
+
+test('reply keyboard buttons appear in Discord (also on cards without markup) and send text to Telegram', async () => {
+  const store = await tempStore();
+  await store.upsertMapping({ discordChannelId: '555', telegramChatId: '123', title: 'Leo', incoming: true, outgoing: true, interactive: true });
+  store.rememberChat({ id: '123', title: 'Leo', type: 'bot', username: 'leomatchbot', isBot: true });
+  const sentTexts = [];
+  const telegram = {
+    sendText: async (chatId, html) => {
+      sentTexts.push({ chatId, html });
+      return { id: 1 };
+    },
+  };
+  const bridge = new Bridge({ config: makeConfig(), logger: silentLogger, store, telegram });
+  const sentPayloads = [];
+  bridge.setDiscordClient({
+    isReady: () => true,
+    channels: {
+      fetch: async (id) => ({
+        id,
+        name: 'dav',
+        send: async (payload) => {
+          sentPayloads.push(payload);
+          return { id: `m${sentPayloads.length}` };
+        },
+      }),
+    },
+  });
+
+  bridge.handleTelegramMessage({
+    id: 2,
+    chatId: '123',
+    out: false,
+    message: '✨🔍',
+    replyMarkup: {
+      className: 'ReplyKeyboardMarkup',
+      rows: [
+        { buttons: [{ className: 'KeyboardButton', text: '❤️' }, { className: 'KeyboardButton', text: '👎' }] },
+        { buttons: [{ className: 'KeyboardButton', text: '💤' }] },
+      ],
+    },
+  });
+  // Карточка анкеты (текст/фото) приходит без собственной клавиатуры — используем последнюю из чата.
+  bridge.handleTelegramMessage({ id: 3, chatId: '123', out: false, message: 'Аня, 20' });
+  await new Promise((r) => setTimeout(r, 50));
+
+  assert.equal(sentPayloads.length, 2);
+  for (const payload of sentPayloads) {
+    const rows = payload.components.map((r) => r.toJSON());
+    assert.equal(rows.length, 2);
+    assert.ok(rows[0].components[0].custom_id.startsWith('tgr:'));
+    assert.equal(rows[0].components[0].label, '❤️');
+    assert.equal(rows[0].components[1].label, '👎');
+    assert.equal(rows[1].components[0].label, '💤');
+  }
+
+  // Нажатие кнопки «❤️» на карточке отправляет её текст в Telegram-чат.
+  const likeId = sentPayloads[1].components[0].toJSON().components[0].custom_id;
+  const replies = [];
+  const interaction = {
+    customId: likeId,
+    deferred: false,
+    replied: false,
+    async deferReply() {
+      this.deferred = true;
+    },
+    async editReply(p) {
+      replies.push(p.content);
+    },
+    async reply(p) {
+      this.replied = true;
+      replies.push(p.content);
+    },
+  };
+  await bridge.handleButtonInteraction(interaction);
+  assert.equal(sentTexts.length, 1);
+  assert.deepEqual(sentTexts[0], { chatId: '123', html: '❤️' });
+  assert.match(replies[0], /Отправлено в Telegram/);
+
+  // Устаревший токен — вежливое эфемерное сообщение
+  await bridge.handleButtonInteraction({ ...interaction, customId: 'tgr:nope', deferred: false, replied: false });
+  assert.match(replies.at(-1), /устарела/);
+});

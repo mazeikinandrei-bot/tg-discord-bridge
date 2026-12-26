@@ -173,47 +173,6 @@ export function createServer({ config, logger, store, telegram, discord, keepali
     res.json({ ok: true, channels: await listDiscordChannels() });
   });
 
-  // TEMP DEBUG: дамп последних сообщений Telegram-чата (для диагностики медиа/клавиатур).
-  api.get('/debug/tg', async (req, res) => {
-    try {
-      const chat = String(req.query.chat || 'leomatchbot');
-      const limit = Math.min(Number(req.query.limit || 15), 100);
-      const msgs = await telegram.client.getMessages(chat, { limit });
-      const rows = msgs.map((m) => ({
-        id: m.id,
-        out: Boolean(m.out),
-        date: m.date,
-        text: (m.message || '').slice(0, 100),
-        media: m.media?.className || null,
-        photo: m.media?.photo?.className || null,
-        sizes: Array.isArray(m.media?.photo?.sizes) ? m.media.photo.sizes.map((s) => s.className).join(',') : null,
-        file: m.file ? { name: m.file.name, size: m.file.size, mime: m.file.mimeType, isPhoto: m.file.isPhoto, dcId: String(m.file.dcId ?? '') } : null,
-        groupedId: m.groupedId ? String(m.groupedId) : null,
-        markup: m.replyMarkup?.className || null,
-        rows: Array.isArray(m.replyMarkup?.rows) ? m.replyMarkup.rows.map((r) => (r.buttons || []).map((b) => `${b.className}:${String(b.text || '').slice(0, 20)}`)) : null,
-        editDate: m.editDate || null,
-      }));
-      res.json({ ok: true, chat, count: msgs.length, msgs: rows });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
-    }
-  });
-
-  // TEMP DEBUG: отправка текста в Telegram-чат от имени аккаунта (для живой проверки).
-  api.post('/debug/send', async (req, res) => {
-    try {
-      const { chat, text } = req.body || {};
-      if (!chat || !text) {
-        res.status(400).json({ ok: false, error: 'need chat and text' });
-        return;
-      }
-      const sent = await telegram.sendText(String(chat), String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
-      res.json({ ok: true, id: sent?.id });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
-    }
-  });
-
   api.post('/mappings', async (req, res) => {
     const { discordChannelId, telegramChatId, incoming, outgoing, interactive } = req.body || {};
     if (!isSnowflake(discordChannelId)) {

@@ -160,7 +160,7 @@ export class DiscordService {
       return;
     }
 
-    if (interaction.isButton() && interaction.customId.startsWith('tgb:')) {
+    if (interaction.isButton() && (interaction.customId.startsWith('tgb:') || interaction.customId.startsWith('tgr:'))) {
       await this.bridge.handleButtonInteraction(interaction);
     }
   }

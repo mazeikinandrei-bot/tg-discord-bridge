@@ -149,6 +149,33 @@ export function normalizeInlineKeyboard(msg) {
   return rows;
 }
 
+/**
+ * Нижняя (reply) клавиатура Telegram-бота (ReplyKeyboardMarkup): возвращает
+ * ряды текстов кнопок [[text, ...], ...]. Пустой массив — клавиатура убрана
+ * (ReplyKeyboardRemove/ReplyKeyboardHide), null — сообщение её не меняет.
+ */
+export function parseReplyKeyboardMarkup(msg) {
+  const markup = msg?.replyMarkup;
+  if (!markup) return null;
+  const cls = markup.className || markup.constructor?.name || '';
+  if (cls === 'ReplyKeyboardRemove' || cls === 'ReplyKeyboardHide') return [];
+  if (!Array.isArray(markup.rows)) return null;
+  const first = markup.rows[0]?.buttons?.[0];
+  const btnCls = first?.className || first?.constructor?.name || '';
+  const looksLikeReply = cls === 'ReplyKeyboardMarkup' || btnCls === 'KeyboardButton';
+  if (!looksLikeReply) return null;
+  const rows = [];
+  for (const row of markup.rows) {
+    const texts = [];
+    for (const btn of row.buttons || []) {
+      const text = String(btn?.text ?? '').trim();
+      if (text) texts.push(text);
+    }
+    if (texts.length) rows.push(texts);
+  }
+  return rows;
+}
+
 /** Описание медиа в Telegram-сообщении. */
 export function describeTelegramMedia(msg) {
   if (!msg || !msg.media) return null;
