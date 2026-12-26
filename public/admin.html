@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TG ↔ Discord Bridge — админка</title>
+<style>
+  :root { --bg:#0b1020; --card:#131a2e; --card2:#1a2340; --text:#e8edf7; --muted:#8a97b2; --accent:#35a7e0; --ok:#2ecc71; --bad:#e74c3c; --warn:#f1c40f; --border:#243052; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: radial-gradient(1200px 600px at 20% -10%, #1a2a55 0%, var(--bg) 55%); color:var(--text); min-height:100vh; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; display:flex; align-items:center; gap:10px; }
+  h1 .dot { width:10px; height:10px; border-radius:50%; background:var(--accent); box-shadow:0 0 12px var(--accent); }
+  .sub { color:var(--muted); font-size: 13px; margin-bottom: 20px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .card h2 { font-size: 15px; margin: 0 0 12px; color: #cfe2ff; letter-spacing:.2px; }
+  .row { display:flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+  .field { display:flex; flex-direction:column; gap:6px; flex:1 1 220px; }
+  label { font-size: 12px; color: var(--muted); }
+  input[type=text], input[type=password], select { background: var(--card2); border:1px solid var(--border); color:var(--text); border-radius:9px; padding:10px 12px; font-size:14px; outline:none; width:100%; }
+  input:focus, select:focus { border-color: var(--accent); }
+  button { background: var(--accent); color:#062033; border:none; border-radius:9px; padding:10px 16px; font-weight:600; font-size:14px; cursor:pointer; transition: filter .15s, transform .05s; }
+  button:hover { filter: brightness(1.1); }
+  button:active { transform: translateY(1px); }
+  button.ghost { background: transparent; color: var(--text); border:1px solid var(--border); }
+  button.danger { background: var(--bad); color: #fff; }
+  button.small { padding: 6px 10px; font-size: 12px; border-radius: 7px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .login { max-width: 420px; margin: 12vh auto 0; }
+  .login p { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .error { color: var(--bad); font-size: 13px; min-height: 18px; margin-top: 8px; }
+  .pill { display:inline-flex; align-items:center; gap:7px; padding:5px 11px; border-radius: 999px; font-size: 12px; background: var(--card2); border:1px solid var(--border); margin: 0 6px 6px 0; }
+  .pill .st { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.ok .st { background: var(--ok); box-shadow:0 0 8px var(--ok); }
+  .pill.bad .st { background: var(--bad); box-shadow:0 0 8px var(--bad); }
+  table { width:100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align:left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  code { background: #0d1428; padding: 2px 6px; border-radius: 5px; font-size: 12px; color:#9bd4ff; }
+  .check { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--text); cursor:pointer; white-space:nowrap; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .chip { padding:5px 10px; border-radius:999px; border:1px solid var(--border); background:var(--card2); font-size:12px; cursor:pointer; color:var(--text); }
+  .chip.active { border-color: var(--accent); color:#9bd4ff; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .toast { position: fixed; right: 18px; bottom: 18px; background: var(--card2); border:1px solid var(--border); border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 10px; font-size: 13px; max-width: 380px; opacity: 0; transform: translateY(10px); transition: all .2s; pointer-events:none; z-index: 50; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.err { border-left-color: var(--bad); }
+  .toast.ok { border-left-color: var(--ok); }
+  .hidden { display: none !important; }
+  .spacer { flex:1; }
+  .toolbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .topline { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom: 8px; }
+  .grow { flex: 1 1 260px; }
+  @media (max-width: 720px) { table { font-size: 12px; } th:nth-child(3), td:nth-child(3) { display:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div id="loginView" class="card login">
+    <h1><span class="dot"></span> TG ↔ Discord Bridge</h1>
+    <p>Введите специальный пароль настройки (переменная <code>ADMIN_PASSWORD</code> / <code>ADMIN_PASSWORD_HASH</code> на Render). Доступ к управлению мостом есть только у владельца.</p>
+    <div class="field">
+      <label for="loginPassword">Специальный пароль</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" placeholder="••••••••••">
+    </div>
+    <div class="error" id="loginError"></div>
+    <div style="margin-top:10px"><button id="loginBtn" style="width:100%">Войти</button></div>
+  </div>
+
+  <div id="appView" class="hidden">
+    <div class="topline">
+      <h1><span class="dot"></span> TG ↔ Discord Bridge</h1>
+      <div class="spacer"></div>
+      <button class="ghost small" id="refreshBtn">↻ Обновить</button>
+      <button class="ghost small" id="logoutBtn">Выйти</button>
+    </div>
+    <div class="sub">Мост Telegram ↔ Discord. Настройки сохраняются автоматически; доступ только по специальному паролю.</div>
+
+    <div class="card">
+      <h2>Статус</h2>
+      <div id="statusPills"></div>
+      <div class="muted" id="keepaliveInfo" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Связки «канал Discord ↔ чат Telegram»</h2>
+      <div id="mappingsBox"><div class="muted">Загрузка…</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Добавить / изменить связку</h2>
+      <div class="row">
+        <div class="field">
+          <label>Канал Discord (куда приходят уведомления и откуда пишем)</label>
+          <select id="newChannel"><option value="">— выберите канал —</option></select>
+        </div>
+        <div class="field">
+          <label>Чат Telegram</label>
+          <select id="newChat"><option value="">— выберите чат —</option></select>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div class="field grow">
+          <label>Поиск по чатам Telegram</label>
+          <input id="chatSearch" type="text" placeholder="Название или @username…">
+        </div>
+        <div class="check"><input type="checkbox" id="newIncoming" checked> <label for="newIncoming" style="color:var(--text)">Приём из TG</label></div>
+        <div class="check"><input type="checkbox" id="newOutgoing" checked> <label for="newOutgoing" style="color:var(--text)">Отправка в TG</label></div>
+        <div class="check"><input type="checkbox" id="newInteractive"> <label for="newInteractive" style="color:var(--text)">Анкеты/кнопки ботов</label></div>
+        <button id="addMappingBtn">Сохранить связку</button>
+      </div>
+      <div class="toolbar" style="margin-top:12px">
+        <button class="ghost small" id="refreshChatsBtn">↻ Обновить список чатов Telegram</button>
+        <button class="ghost small" id="refreshChannelsBtn">↻ Обновить каналы Discord</button>
+        <span class="muted" id="chatsCount"></span>
+      </div>
+      <div class="muted" style="margin-top:8px">Для ботов вроде Дайвинчика и Бибинто выберите чат с ботом (🤖) и включите «Анкеты/кнопки ботов» — анкеты с фото и «о себе» придут в Discord, а кнопки ❤️/👎/оценок будут работать прямо в Discord.</div>
+    </div>
+
+    <div class="card">
+      <h2>Интерактивные боты (Дайвинчик, Бибинто и др.)</h2>
+      <div class="row">
+        <div class="field grow">
+          <label>Username ботов через запятую (без @). Сообщения этих ботов всегда оформляются как анкеты с кнопками.</label>
+          <input id="interactiveBots" type="text" placeholder="leomatchbot, bibinto_bot">
+        </div>
+        <button id="saveBotsBtn">Сохранить</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const state = { data: null, chats: [], channels: [], search: '' };
+
+  function toast(msg, kind) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.className = 'toast show ' + (kind || '');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { el.className = 'toast ' + (kind || ''); }, 3500);
+  }
+
+  async function api(path, opts) {
+    const res = await fetch(path, {
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...(opts && opts.headers ? opts.headers : {}) },
+      ...opts,
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = { ok: false, error: 'Некорректный ответ сервера' }; }
+    if (res.status === 401 && path !== '/admin/api/login') { showLogin(); throw new Error(data.error || 'Требуется авторизация'); }
+    if (!res.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
+    return data;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  function showLogin() {
+    $('loginView').classList.remove('hidden');
+    $('appView').classList.add('hidden');
+  }
+  function showApp() {
+    $('loginView').classList.add('hidden');
+    $('appView').classList.remove('hidden');
+  }
+
+  async function login() {
+    const pw = $('loginPassword').value;
+    $('loginError').textContent = '';
+    if (!pw) { $('loginError').textContent = 'Введите пароль'; return; }
+    $('loginBtn').disabled = true;
+    try {
+      await api('/admin/api/login', { method: 'POST', body: JSON.stringify({ password: pw }) });
+      $('loginPassword').value = '';
+      await loadState();
+      showApp();
+    } catch (e) {
+      $('loginError').textContent = e.message;
+    } finally {
+      $('loginBtn').disabled = false;
+    }
+  }
+
+  async function loadState() {
+    const data = await api('/admin/api/state');
+    state.data = data;
+    state.channels = data.discordChannels || [];
+    // merge cached chats and dialogs
+    const map = new Map();
+    for (const c of (data.chats || [])) map.set(String(c.id), c);
+    state.chats = Array.from(map.values());
+    render();
+  }
+
+  async function refreshChats() {
+    try {
+      const data = await api('/admin/api/chats?refresh=1');
+      const map = new Map();
+      for (const c of data.chats || []) map.set(String(c.id), c);
+      state.chats = Array.from(map.values());
+      $('chatsCount').textContent = 'Чатов: ' + state.chats.length;
+      renderChatSelect();
+      toast('Список чатов Telegram обновлён', 'ok');
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  async function refreshChannels() {
+    try {
+      const data = await api('/admin/api/discord/channels');
+      state.channels = data.channels || [];
+      renderChannelSelect();
+      toast('Каналы Discord обновлены', 'ok');
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  function render() {
+    const d = state.data;
+    const st = d.status || {};
+    $('statusPills').innerHTML = [
+      pill('Telegram', st.telegram, st.telegram ? 'подключён' : 'нет связи'),
+      pill('Discord', st.discord, st.discord ? 'подключён' : 'нет связи'),
+      pill('Аптайм', true, fmtUptime(st.uptimeSec)),
+      pill('Связок', true, String((d.mappings || []).length)),
+    ].join('');
+    const ka = d.keepalive;
+    $('keepaliveInfo').textContent = ka && ka.enabled
+      ? `Keepalive: пинг ${ka.url}/healthz каждые ${ka.intervalSec} с · успешно: ${ka.okCount}, ошибок: ${ka.failCount}${ka.lastError ? ' · последняя ошибка: ' + ka.lastError : ''}`
+      : 'Keepalive-плагин выключен';
+    renderChannelSelect();
+    renderChatSelect();
+    renderMappings(d.mappings || []);
+    $('interactiveBots').value = ((d.settings && d.settings.interactiveBots) || []).join(', ');
+  }
+
+  function pill(name, ok, text) {
+    return '<span class="pill ' + (ok ? 'ok' : 'bad') + '"><span class="st"></span>' + esc(name) + ': ' + esc(text) + '</span>';
+  }
+  function fmtUptime(sec) {
+    sec = Number(sec || 0);
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return (h ? h + ' ч ' : '') + (m ? m + ' мин ' : '') + s + ' с';
+  }
+
+  function renderChannelSelect() {
+    const sel = $('newChannel');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">— выберите канал —</option>' + state.channels.map((c) =>
+      '<option value="' + esc(c.id) + '">' + esc((c.guildName ? c.guildName + ' / ' : '') + '#' + c.name + ' (' + c.id + ')') + '</option>'
+    ).join('');
+    if (cur && state.channels.some((c) => c.id === cur)) sel.value = cur;
+  }
+
+  function renderChatSelect() {
+    const sel = $('newChat');
+    const cur = sel.value;
+    const q = state.search.trim().toLowerCase();
+    const icons = { user: '👤', bot: '🤖', group: '👥', supergroup: '👥', channel: '📢', saved: '⭐' };
+    const list = state.chats.filter((c) => !q || String(c.title || '').toLowerCase().includes(q) || String(c.username || '').toLowerCase().includes(q));
+    sel.innerHTML = '<option value="">— выберите чат —</option>' + list.slice(0, 400).map((c) =>
+      '<option value="' + esc(c.id) + '">' + esc((icons[c.type] || '💬') + ' ' + (c.title || c.id) + (c.username ? ' @' + c.username : '') + ' · ' + c.id) + '</option>'
+    ).join('');
+    if (cur && list.some((c) => String(c.id) === cur)) sel.value = cur;
+    $('chatsCount').textContent = 'Чатов: ' + state.chats.length;
+  }
+
+  function renderMappings(mappings) {
+    const box = $('mappingsBox');
+    if (!mappings.length) {
+      box.innerHTML = '<div class="muted">Связок пока нет. Добавьте первую ниже или выполните <code>/bridge</code> в нужном канале Discord.</div>';
+      return;
+    }
+    const chName = (id) => {
+      const c = state.channels.find((x) => String(x.id) === String(id));
+      return c ? '#' + c.name : '';
+    };
+    const rows = mappings.map((m) => {
+      const tg = state.chats.find((c) => String(c.id) === String(m.telegramChatId));
+      return '<tr data-ch="' + esc(m.discordChannelId) + '">' +
+        '<td><b>' + esc(chName(m.discordChannelId) || 'канал') + '</b><br><code>' + esc(m.discordChannelId) + '</code></td>' +
+        '<td><b>' + esc(m.title || (tg && tg.title) || m.telegramChatId) + '</b><br><code>' + esc(m.telegramChatId) + '</code></td>' +
+        '<td><label class="check"><input type="checkbox" data-toggle="incoming" ' + (m.incoming ? 'checked' : '') + '> TG → Discord</label><br>' +
+            '<label class="check"><input type="checkbox" data-toggle="outgoing" ' + (m.outgoing ? 'checked' : '') + '> Discord → TG</label><br>' +
+            '<label class="check"><input type="checkbox" data-toggle="interactive" ' + (m.interactive ? 'checked' : '') + '> Анкеты/кнопки</label></td>' +
+        '<td><button class="danger small" data-delete>Удалить</button></td>' +
+      '</tr>';
+    }).join('');
+    box.innerHTML = '<div style="overflow-x:auto"><table><thead><tr><th>Discord-канал</th><th>Telegram-чат</th><th>Режимы</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  $('mappingsBox').addEventListener('change', async (ev) => {
+    const input = ev.target.closest('input[data-toggle]');
+    if (!input) return;
+    const tr = input.closest('tr');
+    const ch = tr.getAttribute('data-ch');
+    const field = input.getAttribute('data-toggle');
+    try {
+      await api('/admin/api/mappings/' + encodeURIComponent(ch), { method: 'PATCH', body: JSON.stringify({ [field]: input.checked }) });
+      toast('Сохранено', 'ok');
+      await loadState();
+    } catch (e) { toast(e.message, 'err'); input.checked = !input.checked; }
+  });
+
+  $('mappingsBox').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('button[data-delete]');
+    if (!btn) return;
+    const ch = btn.closest('tr').getAttribute('data-ch');
+    if (!confirm('Удалить связку для канала ' + ch + '?')) return;
+    try {
+      await api('/admin/api/mappings/' + encodeURIComponent(ch), { method: 'DELETE' });
+      toast('Связка удалена', 'ok');
+      await loadState();
+    } catch (e) { toast(e.message, 'err'); }
+  });
+
+  $('chatSearch').addEventListener('input', (ev) => { state.search = ev.target.value; renderChatSelect(); });
+
+  $('addMappingBtn').addEventListener('click', async () => {
+    const discordChannelId = $('newChannel').value;
+    const telegramChatId = $('newChat').value;
+    if (!discordChannelId) { toast('Выберите канал Discord', 'err'); return; }
+    if (!telegramChatId) { toast('Выберите чат Telegram', 'err'); return; }
+    try {
+      await api('/admin/api/mappings', {
+        method: 'POST',
+        body: JSON.stringify({
+          discordChannelId,
+          telegramChatId,
+          incoming: $('newIncoming').checked,
+          outgoing: $('newOutgoing').checked,
+          interactive: $('newInteractive').checked,
+        }),
+      });
+      toast('Связка сохранена', 'ok');
+      await loadState();
+    } catch (e) { toast(e.message, 'err'); }
+  });
+
+  $('saveBotsBtn').addEventListener('click', async () => {
+    try {
+      await api('/admin/api/settings', { method: 'PATCH', body: JSON.stringify({ interactiveBots: $('interactiveBots').value }) });
+      toast('Список ботов сохранён', 'ok');
+      await loadState();
+    } catch (e) { toast(e.message, 'err'); }
+  });
+
+  $('refreshBtn').addEventListener('click', async () => { try { await loadState(); toast('Обновлено', 'ok'); } catch (e) { toast(e.message, 'err'); } });
+  $('refreshChatsBtn').addEventListener('click', refreshChats);
+  $('refreshChannelsBtn').addEventListener('click', refreshChannels);
+  $('logoutBtn').addEventListener('click', async () => { await fetch('/admin/api/logout', { method: 'POST', credentials: 'same-origin' }); showLogin(); });
+  $('loginBtn').addEventListener('click', login);
+  $('loginPassword').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') login(); });
+
+  (async function boot() {
+    try {
+      const me = await api('/admin/api/me');
+      if (me.authenticated) { await loadState(); showApp(); } else { showLogin(); }
+    } catch (e) { showLogin(); }
+  })();
+})();
+</script>
+</body>
+</html>

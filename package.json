@@ -1,0 +1,23 @@
+{
+  "name": "tg-discord-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Telegram <-> Discord bridge for Render (userbot + Discord bot + admin panel + keepalive)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "login": "node scripts/login.js",
+    "hash-password": "node scripts/hash-password.js",
+    "test": "node --test test/",
+    "check": "node --check src/index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "telegram": "^2.26.1"
+  }
+}

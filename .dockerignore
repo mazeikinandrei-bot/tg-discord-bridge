@@ -1,0 +1,16 @@
+node_modules
+npm-debug.log
+.env
+.env.*
+!.env.example
+data
+.git
+.gitignore
+*.log
+*.session
+*.peek
+test
+docs
+.github
+TEAM_NOTES.md
+README.md

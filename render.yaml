@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: tg-discord-bridge
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+      - key: TELEGRAM_API_ID
+        sync: false
+      - key: TELEGRAM_API_HASH
+        sync: false
+      - key: TELEGRAM_SESSION
+        sync: false
+      - key: INTERACTIVE_BOTS
+        value: leomatchbot,bibinto_bot
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: DISCORD_OWNER_ID
+        sync: false
+      - key: DISCORD_GUILD_ID
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: STATE_BACKUP_TO_TELEGRAM
+        value: "true"
+      - key: KEEPALIVE_ENABLED
+        value: "true"
+      - key: KEEPALIVE_INTERVAL_SEC
+        value: "600"
+      - key: DISCORD_MAX_UPLOAD_MB
+        value: "10"
+      - key: TELEGRAM_MAX_UPLOAD_MB
+        value: "50"
+      - key: LOG_LEVEL
+        value: info
