@@ -17,7 +17,10 @@ export function telegramMessageUrl(chat, chatId, msgId) {
 
 /**
  * Собирает embeds для сообщения (или альбома) из Telegram.
- * filesMeta: [{name, isPhoto}] — имена уже подготовленных вложений.
+ * filesMeta: [{name, isPhoto}] — уже подготовленные вложения. Они уходят в Discord
+ * обычными вложениями (attachments), а НЕ через attachment:// в embed: иначе Discord
+ * «съедает» файл внутрь embed (attachments: []) и в клиенте фото не видно.
+ * Поэтому embed содержит только текст/автора/футер/заметки, без картинок.
  */
 export function buildTelegramEmbeds({
   text,
@@ -25,13 +28,12 @@ export function buildTelegramEmbeds({
   chatTitle,
   isBot = false,
   filesMeta = [],
-  existingPhotoUrls = [],
   notes = [],
   url = null,
   edited = false,
 }) {
   const content = String(text ?? '').trim();
-  const photoNames = filesMeta.filter((f) => f.isPhoto).map((f) => f.name);
+  const hasPhoto = filesMeta.some((f) => f.isPhoto);
   const safeParts = content ? splitText(content, 3800) : [];
 
   const embeds = [];
@@ -43,12 +45,9 @@ export function buildTelegramEmbeds({
 
   if (url) first.setURL(url);
 
-  const cover = photoNames[0] || existingPhotoUrls[0] || null;
-  if (cover) first.setImage(photoNames[0] ? `attachment://${photoNames[0]}` : cover);
-
   if (safeParts.length) {
     first.setDescription(safeParts[0] || ' ');
-  } else if (cover) {
+  } else if (hasPhoto) {
     first.setDescription('📷 Фото');
   } else if (filesMeta.length) {
     first.setDescription('📎 Вложение');
@@ -68,16 +67,6 @@ export function buildTelegramEmbeds({
       new EmbedBuilder()
         .setColor(isBot ? COLORS.bot : COLORS.telegram)
         .setDescription(part)
-    );
-  }
-
-  const extraPhotos = photoNames.slice(1).concat(existingPhotoUrls.slice(1));
-  for (const photo of extraPhotos) {
-    if (embeds.length >= 10) break;
-    embeds.push(
-      new EmbedBuilder()
-        .setColor(isBot ? COLORS.bot : COLORS.telegram)
-        .setImage(photo.startsWith('attachment://') || photo.startsWith('http') ? photo : `attachment://${photo}`)
     );
   }
   return embeds;

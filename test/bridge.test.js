@@ -203,3 +203,43 @@ test('reply keyboard buttons appear in Discord (also on cards without markup) an
   await bridge.handleButtonInteraction({ ...interaction, customId: 'tgr:nope', deferred: false, replied: false });
   assert.match(replies.at(-1), /устарела/);
 });
+
+test('Telegram photos are sent to Discord as native attachments, not embed attachment:// images', async () => {
+  const store = await tempStore();
+  await store.upsertMapping({ discordChannelId: '777', telegramChatId: '123', title: 'Leo', incoming: true, outgoing: true, interactive: true });
+  store.rememberChat({ id: '123', title: 'Leo', type: 'bot', username: 'leomatchbot', isBot: true });
+  const telegram = { downloadMedia: async () => Buffer.from([0xff, 0xd8, 0xff, 0xd9]) };
+  const bridge = new Bridge({ config: makeConfig(), logger: silentLogger, store, telegram });
+  const sentPayloads = [];
+  bridge.setDiscordClient({
+    isReady: () => true,
+    channels: {
+      fetch: async (id) => ({
+        id,
+        name: 'dav',
+        send: async (payload) => {
+          sentPayloads.push(payload);
+          return { id: 'm1' };
+        },
+      }),
+    },
+  });
+
+  bridge.handleTelegramMessage({
+    id: 10,
+    chatId: '123',
+    out: false,
+    message: 'Аня, 20, 📍2 км',
+    media: { className: 'MessageMediaPhoto' },
+    file: { size: 4 },
+  });
+  await new Promise((r) => setTimeout(r, 50));
+
+  assert.equal(sentPayloads.length, 1);
+  const payload = sentPayloads[0];
+  assert.equal(payload.files.length, 1);
+  assert.equal(payload.files[0].name, 'photo_1.jpg');
+  for (const embed of payload.embeds) {
+    assert.equal(embed.toJSON().image, undefined, 'embed не должен ссылаться на attachment://');
+  }
+});

@@ -11,7 +11,7 @@ test('buildTelegramEmbeds builds a basic embed with author, footer and descripti
   assert.equal(json.color, 0x229ed9);
 });
 
-test('buildTelegramEmbeds attaches photo, extra photos and notes', () => {
+test('buildTelegramEmbeds keeps photos as native attachments (no attachment:// image) and shows notes', () => {
   const embeds = buildTelegramEmbeds({
     text: 'Анкета: Аня, 22\nО себе: люблю котиков',
     senderName: 'Leomatch',
@@ -24,13 +24,24 @@ test('buildTelegramEmbeds attaches photo, extra photos and notes', () => {
     ],
     notes: ['файл больше лимита'],
   });
-  assert.equal(embeds.length, 2);
+  // Фото НЕ встраиваются в embed через attachment:// (Discord «съедает» такой файл,
+  // и в сообщении не остаётся вложений) — они уходят обычными attachments.
+  assert.equal(embeds.length, 1);
   const first = embeds[0].toJSON();
   assert.equal(first.color, 0x9b59b6);
-  assert.equal(first.image.url, 'attachment://photo_1.jpg');
+  assert.equal(first.image, undefined);
   assert.equal(first.fields[0].name, '⚠️ Вложения');
   assert.ok(first.fields[0].value.includes('файл больше лимита'));
-  assert.equal(embeds[1].toJSON().image.url, 'attachment://photo_2.jpg');
+
+  const [onlyPhoto] = buildTelegramEmbeds({
+    text: '',
+    senderName: 'Leomatch',
+    chatTitle: 'Дайвинчик',
+    isBot: true,
+    filesMeta: [{ name: 'photo_1.jpg', isPhoto: true }],
+  });
+  assert.equal(onlyPhoto.toJSON().description, '📷 Фото');
+  assert.equal(onlyPhoto.toJSON().image, undefined);
 });
 
 test('buildTelegramEmbeds splits long text across ≤10 embeds', () => {

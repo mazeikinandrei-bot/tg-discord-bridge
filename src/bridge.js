@@ -235,12 +235,10 @@ export class Bridge {
         const channel = await this.discord.channels.fetch(link.channelId);
         if (!channel?.messages) continue;
         const dmsg = await channel.messages.fetch(link.discordMsgId);
-        const existingPhotoUrls = dmsg.attachments
-          .filter((a) => (a.contentType || '').startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(a.name || ''))
-          .map((a) => a.url);
+        const hasAttachments = (dmsg.attachments?.size || 0) > 0;
         let files = [];
         let notes = [];
-        if (describeTelegramMedia(msg) && dmsg.attachments.size === 0) {
+        if (describeTelegramMedia(msg) && !hasAttachments) {
           const downloaded = await this._downloadBatchFiles([msg]);
           files = downloaded.files;
           notes = downloaded.notes;
@@ -253,7 +251,6 @@ export class Bridge {
           chatTitle: chatInfo.title,
           isBot: botFlag,
           filesMeta: kept,
-          existingPhotoUrls: files.length ? [] : existingPhotoUrls,
           notes: [...notes, ...skippedFilesNotes(skipped)],
           url: telegramMessageUrl(chatInfo, chatId, msg.id),
           edited: true,
