@@ -177,7 +177,7 @@ export function createServer({ config, logger, store, telegram, discord, keepali
   api.get('/debug/tg', async (req, res) => {
     try {
       const chat = String(req.query.chat || 'leomatchbot');
-      const limit = Math.min(Number(req.query.limit || 15), 30);
+      const limit = Math.min(Number(req.query.limit || 15), 100);
       const msgs = await telegram.client.getMessages(chat, { limit });
       const rows = msgs.map((m) => ({
         id: m.id,
@@ -194,6 +194,21 @@ export function createServer({ config, logger, store, telegram, discord, keepali
         editDate: m.editDate || null,
       }));
       res.json({ ok: true, chat, count: msgs.length, msgs: rows });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // TEMP DEBUG: отправка текста в Telegram-чат от имени аккаунта (для живой проверки).
+  api.post('/debug/send', async (req, res) => {
+    try {
+      const { chat, text } = req.body || {};
+      if (!chat || !text) {
+        res.status(400).json({ ok: false, error: 'need chat and text' });
+        return;
+      }
+      const sent = await telegram.sendText(String(chat), String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+      res.json({ ok: true, id: sent?.id });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
     }
