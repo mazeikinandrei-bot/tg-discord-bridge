@@ -170,6 +170,16 @@ export class Bridge {
     const botFlag = Boolean(chatInfo.isBot) || this._isInteractiveBot(chatId, chatInfo, primary);
     const markupMsg = [...msgs].reverse().find((m) => m.replyMarkup) || primary;
     const url = telegramMessageUrl(chatInfo, chatId, primary.id);
+    // TEMP DEBUG: диагностика клавиатур/медиа в живых событиях Telegram.
+    try {
+      const rm = markupMsg.replyMarkup;
+      const dbgComponents = buildTelegramComponents(markupMsg, chatId, this.store);
+      this.logger.info(
+        `TGDEBUG chat=${chatId} text=${JSON.stringify((text || '').slice(0, 25))} rm=${rm ? rm.className : 'none'} rows=${rm?.rows?.length ?? 0} firstBtn=${rm?.rows?.[0]?.buttons?.[0]?.className || '-'} sidebar=${Array.isArray(primary.buttons) ? primary.buttons.length : typeof primary.buttons} comps=${dbgComponents.length} media=${primary.media?.className || 'none'} files=${files.length} notes=${JSON.stringify(notes).slice(0, 120)} markupKeys=${rm ? Object.keys(rm).join(',') : '-'}`
+      );
+    } catch (dbgErr) {
+      this.logger.warn(`TGDEBUG error: ${dbgErr?.message || dbgErr}`);
+    }
 
     for (const mapping of mappings) {
       try {
